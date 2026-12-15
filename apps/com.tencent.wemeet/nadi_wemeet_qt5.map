@@ -1,0 +1,12 @@
+Qt_5 {
+    global:
+        _ZN7QWindow10setVisibleEb;
+    local:
+        *;
+};
+
+Qt_5_PRIVATE_API {
+    global:
+        _ZN15QPlatformWindow11setGeometryERK5QRect;
+        _ZN14QWindowPrivate10setVisibleEb;
+};

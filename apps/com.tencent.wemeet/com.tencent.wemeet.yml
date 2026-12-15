@@ -1,0 +1,130 @@
+id: com.tencent.wemeet
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: wemeetapp
+separate-locales: false
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=all
+  - --filesystem=xdg-run/pipewire-0
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.portal.*
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.gnome.Shell.Screencast
+
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/doc
+  - /share/man
+
+modules:
+  - name: libportal
+    buildsystem: meson
+    config-opts:
+      - -Dbackend-gtk3=enabled
+      - -Dbackend-gtk4=disabled
+      - -Dbackend-qt5=disabled
+      - -Dbackend-qt6=disabled
+      - -Dintrospection=false
+      - -Dvapi=false
+      - -Ddocs=false
+      - -Dtests=false
+    sources:
+      - type: archive
+        url: https://github.com/flatpak/libportal/archive/0.9.1.tar.gz
+        sha256: ea422b789ae487e04194d387bea031fd7485bf88a18aef8c767f7d1c29496a4e
+
+  - name: opencv
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DOPENCV_GENERATE_PKGCONFIG=ON
+      - -DBUILD_LIST=imgproc
+      - -DBUILD_TESTS=OFF
+      - -DBUILD_PERF_TESTS=OFF
+      - -DBUILD_EXAMPLES=OFF
+      - -DWITH_OPENCL=OFF
+      - -DWITH_CUDA=OFF
+    cleanup:
+      - /bin
+      - /share/opencv4
+    sources:
+      - type: archive
+        url: https://github.com/opencv/opencv/archive/4.13.0.tar.gz
+        sha256: 1d40ca017ea51c533cf9fd5cbde5b5fe7ae248291ddf2af99d4c17cf8e13017d
+
+  - name: nadi-wemeet-hook
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib
+      - gcc -O2 -Wall -Wextra -fPIC -shared $(pkg-config --cflags libpulse x11 xext xfixes xdamage xcomposite xrandr xinerama openssl) nadi_wemeet_hook.c $(pkg-config --libs libpulse openssl) -ldl -o /app/lib/libnadi_wemeet_hook.so
+      - gcc -O2 -Wall -Wextra -fPIC -shared -Wl,--version-script=nadi_wemeet_qt5.map nadi_wemeet_qt5.c -ldl -o /app/lib/libnadi_wemeet_qt5.so
+    sources:
+      - type: file
+        path: nadi_wemeet_hook.c
+      - type: file
+        path: nadi_wemeet_qt5.c
+      - type: file
+        path: nadi_wemeet_qt5.map
+
+  - name: wemeet
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 com.tencent.wemeet.metainfo.xml /app/share/metainfo/com.tencent.wemeet.metainfo.xml
+      - install -Dm644 com.tencent.wemeet.svg /app/share/icons/hicolor/scalable/apps/com.tencent.wemeet.svg
+      - install -Dm644 com.tencent.wemeet.desktop /app/share/applications/com.tencent.wemeet.desktop
+      - install -Dm755 wemeet-nadi-launch.sh /app/bin/wemeetapp
+      - install -Dm755 patch-wemeet-extra.py /app/bin/patch-wemeet-extra.py
+      - install -Dm755 apply_extra /app/bin/apply_extra
+    sources:
+      - type: script
+        dest-filename: apply_extra
+        commands:
+          - bsdtar --to-stdout -xf wemeet.deb data.* | bsdtar -xf -
+          - rm -f wemeet.deb
+          - mkdir -p opt/wemeet/bin
+          - echo '{}' > opt/wemeet/bin/xcast.conf
+          - /app/bin/patch-wemeet-extra.py
+      - type: file
+        path: patch-wemeet-extra.py
+      - type: file
+        path: wemeet-nadi-launch.sh
+      - type: file
+        path: com.tencent.wemeet.metainfo.xml
+      - type: file
+        path: com.tencent.wemeet.svg
+      - type: file
+        path: com.tencent.wemeet.desktop
+      - type: extra-data
+        filename: wemeet.deb
+        only-arches: [x86_64]
+        url: https://updatecdn.meeting.qq.com/cos/72e0e0023e1d1e6d4123fba28821aea1/TencentMeeting_0300000000_3.26.10.401_x86_64_default.publish.officialwebsite.deb
+        sha256: 70f37b029209c0ef91be9813eebf6650c6cb9a00f7c718490158773e2fe6acaf
+        size: 197268516
+        x-checker-data:
+          type: json
+          url: https://meeting.tencent.com/web-service/query-download-info?q=[{"package-type":"app","channel":"0300000000","platform":"linux","arch":"x86_64","decorators":["deb"]}]&nonce=123456789abcdefg
+          version-query: .["info-list"][0].version
+          url-query: .["info-list"][0].url
+          is-main-source: true
+      - type: extra-data
+        filename: wemeet.deb
+        only-arches: [aarch64]
+        url: https://updatecdn.meeting.qq.com/cos/c06d6bc4a3370dbfb2f43bbc6ff8969e/TencentMeeting_0300000000_3.26.10.401_arm64_default.publish.officialwebsite.deb
+        sha256: 5b9d04d5b9aa24b3c353b158d2a34a3e5875cfc03d133d4673e36b1d0841c202
+        size: 180672348
+        x-checker-data:
+          type: json
+          url: https://meeting.tencent.com/web-service/query-download-info?q=[{"package-type":"app","channel":"0300000000","platform":"linux","arch":"arm64","decorators":["deb"]}]&nonce=123456789abcdefg
+          version-query: .["info-list"][0].version
+          url-query: .["info-list"][0].url

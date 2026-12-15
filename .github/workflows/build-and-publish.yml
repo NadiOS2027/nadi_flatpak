@@ -1,0 +1,89 @@
+name: Build & Publish Nadi Flatpak Repo to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'assets/**'
+      - 'scripts/**'
+      - 'shared/**'
+      - 'templates/**'
+  workflow_dispatch:
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Flatpak, OSTree, AppStream, and GnuPG
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder ostree appstream gnupg2 gettext-base
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+
+      - name: Cache flatpak-builder state
+        uses: actions/cache@v4
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-${{ runner.os }}-${{ hashFiles('apps/**', 'shared/**') }}
+          restore-keys: |
+            flatpak-builder-${{ runner.os }}-
+
+      - name: Import GPG signing key
+        id: gpg
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+        run: |
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --import
+          gpg --list-secret-keys --keyid-format LONG "$GPG_KEY_ID"
+          echo "key_id=$GPG_KEY_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Build all Flatpak manifests cleanly
+        env:
+          GPG_KEY_ID: ${{ steps.gpg.outputs.key_id }}
+          FLATPAK_BUILDER_EXTRA_ARGS: --user --install-deps-from=flathub
+        run: |
+          chmod +x scripts/*.sh shared/nadi-launch-wrapper.sh
+          rm -rf repo
+          ./scripts/build-local.sh
+
+      - name: Generate nadi.flatpakrepo
+        env:
+          GPG_KEY_ID: ${{ steps.gpg.outputs.key_id }}
+          REPO_BASE_URL: ${{ vars.REPO_BASE_URL }}
+        run: |
+          BASE_URL="${REPO_BASE_URL%/}"
+          GPG_B64="$(gpg --export "$GPG_KEY_ID" | base64 -w 0)"
+          sed \
+            -e "s|@REPO_URL@|${BASE_URL}/repo/|g" \
+            -e "s|@HOMEPAGE_URL@|${BASE_URL}/|g" \
+            -e "s|@ICON_URL@|${BASE_URL}/logo.svg|g" \
+            -e "s|@GPG_KEY_BASE64@|${GPG_B64}|g" \
+            templates/nadi.flatpakrepo.tmpl > nadi.flatpakrepo
+
+      - name: Stage & validate Cloudflare Pages bundle
+        env:
+          FLATPAKREPO_FILE: nadi.flatpakrepo
+          LOGO_FILE: assets/logo.svg
+          REPO_BASE_URL: ${{ vars.REPO_BASE_URL }}
+        run: ./scripts/publish-pages.sh --stage-only
+
+      - name: Ensure Cloudflare Pages project exists
+        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages project create ${{ vars.CF_PAGES_PROJECT }} --production-branch=main
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy pages-dist --project-name=${{ vars.CF_PAGES_PROJECT }} --branch=main

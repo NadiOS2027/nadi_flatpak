@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+
+  <name>@APP_NAME_EN@</name>
+  <name xml:lang="zh_CN">@APP_NAME_ZH@</name>
+
+  <summary>Tuned and packaged for Nadi OS</summary>
+  <summary xml:lang="zh_CN">专为 Nadi OS 调优适配的封装版本</summary>
+
+  <description>
+    <p>@APP_NAME_EN@ repackaged for Nadi OS with native Wayland, fcitx5 text-input-v3 IME, HiDPI scaling, and desktop integration fixes.</p>
+  </description>
+  <description xml:lang="zh_CN">
+    <p>@APP_NAME_ZH@ 的 Nadi OS 专属优化封装版本，默认注入原生 Wayland、fcitx5 输入法（text-input-v3）、分数缩放修复与图标/托盘适配。</p>
+  </description>
+
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+
+  <categories>
+    <category>Utility</category>
+  </categories>
+
+  <releases>
+    <release version="1.0.0" date="2026-12-13"/>
+  </releases>
+
+  <!-- Nadi Play 专属优化契约 -->
+  <custom>
+    <value key="X-Nadi-Optimized">true</value>
+    <value key="X-Nadi-Tags">Wayland 原生;fcitx5 输入法;HiDPI 缩放;托盘与图标适配</value>
+    <value key="X-Nadi-Note">已针对 Nadi OS 注入原生 Wayland、fcitx5 text-input-v3 输入法与 HiDPI 缩放优化。</value>
+  </custom>
+</component>

@@ -1,0 +1,21 @@
+# Recommended standard finish-args for Nadi OS Optimized Flatpak manifests
+# Copy/adapt into `finish-args:` inside your app's YAML manifest.
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --socket=pulseaudio
+  - --share=network
+  # Portals, Notifications & System Tray (StatusNotifierItem)
+  - --talk-name=org.freedesktop.portal.*
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Nadi OS input method & portal defaults
+  - --env=GTK_USE_PORTAL=1
+  - --env=GTK_IM_MODULE=fcitx
+  - --env=QT_IM_MODULE=fcitx
+  - --env=XMODIFIERS=@im=fcitx
+  - --env=ELECTRON_OZONE_PLATFORM_HINT=auto
+  - --env=NIXOS_OZONE_WL=1

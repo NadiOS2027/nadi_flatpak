@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Tencent Meeting
+Name[zh_CN]=腾讯会议
+GenericName=Video Conferencing
+GenericName[zh_CN]=云视频会议
+Comment=Cloud HD video conferencing optimized for Nadi OS
+Comment[zh_CN]=专为 Nadi OS 优化的腾讯会议桌面客户端
+Icon=com.tencent.wemeet
+Exec=wemeetapp %u
+Terminal=false
+Categories=Office;Network;AudioVideo;VideoConference;
+MimeType=x-scheme-handler/wemeet;
+Keywords=wemeet;tencent;meeting;video;conference;腾讯会议;视频会议;
+StartupNotify=true
+StartupWMClass=wemeetapp

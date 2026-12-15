@@ -1,0 +1,54 @@
+id: @APP_ID@
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '24.08'
+command: @COMMAND_NAME@
+separate-locales: false
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --socket=pulseaudio
+  - --share=network
+  - --talk-name=org.freedesktop.portal.*
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-download
+  - --env=GTK_USE_PORTAL=1
+  - --env=GTK_IM_MODULE=fcitx
+  - --env=QT_IM_MODULE=fcitx
+  - --env=XMODIFIERS=@im=fcitx
+  - --env=ELECTRON_OZONE_PLATFORM_HINT=auto
+  - --env=NIXOS_OZONE_WL=1
+
+modules:
+  - name: nadi-wrapper
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 nadi-launch-wrapper.sh /app/bin/nadi-wrap
+      - install -Dm644 @APP_ID@.metainfo.xml /app/share/metainfo/@APP_ID@.metainfo.xml
+      # Optional: install custom SVG/PNG icon or desktop launcher override here
+      # - install -Dm644 @APP_ID@.svg /app/share/icons/hicolor/scalable/apps/@APP_ID@.svg
+    sources:
+      - type: file
+        path: ../../shared/nadi-launch-wrapper.sh
+      - type: file
+        path: @APP_ID@.metainfo.xml
+
+  - name: @COMMAND_NAME@
+    buildsystem: simple
+    build-commands:
+      # Option A (Full Binary Archive - ideal for Cloudflare R2 without 100MB limit):
+      # Extract upstream .tar.gz / .AppImage / .deb payload into /app/lib/@COMMAND_NAME@/
+      # and write launcher:
+      #   printf '#!/bin/sh\nexec /app/bin/nadi-wrap --mode=@WRAP_MODE@ --app-id=@APP_ID@ -- /app/lib/@COMMAND_NAME@/@COMMAND_NAME@ "$@"\n' > /app/bin/@COMMAND_NAME@
+      #   chmod +x /app/bin/@COMMAND_NAME@
+      #
+      # Option B (extra-data lightweight wrapper - downloads upstream archive on user install):
+      # Add `only-arches: [x86_64]`, unpack in `/app/bin/apply_extra`, and run wrapped binary.
+      - echo "Replace this placeholder with upstream package extraction + nadi-wrap entrypoint" && exit 1
+    sources: []

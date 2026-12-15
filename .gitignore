@@ -1,0 +1,9 @@
+build-dir/
+.flatpak-builder/
+repo/
+pages-dist/
+*.gpg
+*.b64
+nadi.flatpakrepo
+nadi-flatpak-signing-private.gpg
+nadi-local.gpg

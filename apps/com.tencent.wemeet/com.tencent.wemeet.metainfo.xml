@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.tencent.wemeet</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://wemeet.tencent.com/declare.html</project_license>
+
+  <name>Tencent Meeting</name>
+  <name xml:lang="zh_CN">腾讯会议</name>
+
+  <summary>Cloud HD video conferencing optimized for Nadi OS</summary>
+  <summary xml:lang="zh_CN">腾讯20余年音视频通讯经验积累 匠心而成的云视频会议产品（Nadi OS 专属优化版）</summary>
+
+  <developer id="com.tencent">
+    <name>Tencent</name>
+  </developer>
+
+  <description>
+    <p>Official Linux client of Tencent Meeting (WeMeet) repackaged specifically for Nadi OS.</p>
+    <p>Includes native Wayland support, xdg-desktop-portal PipeWire screen sharing (with D-Bus SelectSources/Start race fix and WEMEET_XWAYLAND=1 wiring), PipeWire virtual sink audio detection fix, native Wayland xdg_popup promotion and menu anchor alignment, disabled intrusive barrage overlay window, Fusion dark-mode text fix, and HiDPI / fcitx5 tuning.</p>
+    <p xml:lang="zh_CN">针对 Nadi OS 纯 Wayland 桌面环境深度调优的腾讯会议官方 Linux 客户端。</p>
+    <ul>
+      <li xml:lang="zh_CN">纯 Wayland 原生运行，并将悬浮小弹窗与下拉菜单转为原生 xdg_popup、修复菜单锚点定位偏移</li>
+      <li xml:lang="zh_CN">内置 libportal 与 OpenCV 依赖，修复 D-Bus Start 竞态并接入 xdg-desktop-portal-veyra PipeWire 屏幕共享</li>
+      <li xml:lang="zh_CN">内置 PipeWire / 虚拟音频输出设备识别修复钩子（避免扬声器列表为空）</li>
+      <li xml:lang="zh_CN">默认禁用独立桌面“说点什么吧”弹幕小窗口干扰，兼顾共享工具栏悬浮操作</li>
+      <li xml:lang="zh_CN">默认启用 Fusion 样式与 HiDPI 清晰缩放，修复深色主题文字不可见并预设 fcitx5 中文输入支持</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">com.tencent.wemeet.desktop</launchable>
+  <url type="homepage">https://meeting.tencent.com/</url>
+  <content_rating type="oars-1.1"/>
+
+  <categories>
+    <category>Office</category>
+    <category>Network</category>
+    <category>Chat</category>
+    <category>AudioVideo</category>
+  </categories>
+
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://meeting.tencent.com/packages/meeting-public/first-page/web/bg_2_2x.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://meeting.tencent.com/packages/meeting-public/first-page/web/bg_3_2x.png</image>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://meeting.tencent.com/packages/meeting-public/first-page/web/tabs_3_2x.png</image>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="3.26.10.401" date="2025-11-05"/>
+  </releases>
+
+  <custom>
+    <value key="X-Nadi-Optimized">true</value>
+    <value key="X-Nadi-Tags">纯 Wayland 原生;PipeWire 屏幕共享;原生 xdg_popup 弹窗;PipeWire 音频修复;fcitx5 与 HiDPI 适配</value>
+    <value key="X-Nadi-Note">针对 Nadi OS 纯 Wayland 桌面深度适配：支持原生 Wayland 与 xdg-desktop-portal-veyra PipeWire 屏幕共享、修复弹窗转原生 xdg_popup 与菜单锚点偏移、禁用桌面弹幕浮窗干扰、修复 PipeWire 虚拟音频输出及深色模式文字显示，并优化 HiDPI 与 fcitx5 输入法体验。</value>
+  </custom>
+</component>
