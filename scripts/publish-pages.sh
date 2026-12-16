@@ -110,7 +110,7 @@ if [ ! -d "$DIST_DIR/repo/refs/heads/app" ] || [ -z "$(find "$DIST_DIR/repo/refs
 fi
 
 FILE_COUNT="$(find "$DIST_DIR" -type f | wc -l)"
-LARGEST_LINE="$(find "$DIST_DIR" -type f -printf "%s %p\n" | sort -rn | head -n 1)"
+LARGEST_LINE="$(find "$DIST_DIR" -type f -printf "%s %p\n" | awk 'BEGIN { max = -1 } $1 + 0 > max { max = $1 + 0; line = $0 } END { print line }')"
 LARGEST_BYTES="$(printf '%s\n' "$LARGEST_LINE" | awk '{print $1}')"
 LARGEST_PATH="$(printf '%s\n' "$LARGEST_LINE" | cut -d' ' -f2-)"
 TOTAL_SIZE="$(du -sh "$DIST_DIR" | awk '{print $1}')"

@@ -61,7 +61,7 @@ for manifest in "${MANIFESTS[@]}"; do
     "$manifest"
 done
 
-if ! ostree --repo="$REPO_DIR" refs | grep -q '^app/'; then
+if ! ostree --repo="$REPO_DIR" refs | grep '^app/' >/dev/null; then
   echo "Error: no app/* refs found in $REPO_DIR after flatpak-builder" >&2
   exit 1
 fi
