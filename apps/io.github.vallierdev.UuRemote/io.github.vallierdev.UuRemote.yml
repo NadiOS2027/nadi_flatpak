@@ -1,0 +1,75 @@
+id: io.github.vallierdev.UuRemote
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: uuremote-nadi-launch
+separate-locales: false
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=all
+  - --filesystem=xdg-run/pipewire-0
+  - --filesystem=home
+  - --talk-name=org.freedesktop.portal.*
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.veyra.Services1
+  - --system-talk-name=org.freedesktop.login1
+  - --env=UU_ENGINE_DIR=/app/lib/uu-remote-linux
+
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/doc
+  - /share/man
+
+modules:
+  - name: uu-remote-linux
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - cargo build --release --offline --locked --features wayland,portal,engine-plugins --bin uuremote-server
+      - cargo build --release --offline --locked --features native-viewer,viewer-sdl --bin uuremote-viewer
+      - install -Dm755 target/release/uuremote-server /app/bin/uuremote-server
+      - install -Dm755 target/release/uuremote-viewer /app/bin/uuremote-viewer
+      - install -Dm644 target/release/libuu-wayland.so /app/lib/uu-remote-linux/libuu-wayland.so
+      - if [ -f target/release/libuu-portal.so ]; then install -Dm644 target/release/libuu-portal.so /app/lib/uu-remote-linux/libuu-portal.so; fi
+      - install -Dm755 uuremote-nadi-launch.sh /app/bin/uuremote-nadi-launch
+      - install -Dm755 uuremote-systemctl-shim.sh /app/bin/systemctl
+      - install -Dm644 packaging/common/desktop/uu-remote-linux.svg /app/share/icons/hicolor/scalable/apps/io.github.vallierdev.UuRemote.svg
+      - install -Dm644 io.github.vallierdev.UuRemote.desktop /app/share/applications/io.github.vallierdev.UuRemote.desktop
+      - install -Dm644 io.github.vallierdev.UuRemote.Host.desktop /app/share/applications/io.github.vallierdev.UuRemote.Host.desktop
+      - install -Dm644 io.github.vallierdev.UuRemote.metainfo.xml /app/share/metainfo/io.github.vallierdev.UuRemote.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/io.github.vallierdev.UuRemote/LICENSE
+    sources:
+      - type: archive
+        url: https://github.com/VallierDev/uu-remote-linux/archive/refs/tags/v0.2.85.tar.gz
+        sha256: 3c2fe2b2b63a8364f10b4267cd2b6bdea39dc3d97217cef3d2c50ef1d4c08f61
+        strip-components: 1
+      - type: patch
+        path: patches/0001-veyra-native-virtual-display-and-privacy.patch
+      - type: patch
+        path: patches/0002-map-windows-media-keys-to-xf86-keysyms.patch
+      - type: patch
+        path: patches/0003-mac-option-as-super-for-tiling-wm.patch
+      - cargo-sources.json
+      - type: file
+        path: uuremote-nadi-launch.sh
+      - type: file
+        path: uuremote-systemctl-shim.sh
+      - type: file
+        path: io.github.vallierdev.UuRemote.desktop
+      - type: file
+        path: io.github.vallierdev.UuRemote.Host.desktop
+      - type: file
+        path: io.github.vallierdev.UuRemote.metainfo.xml

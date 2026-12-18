@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=UU Remote Host (Unofficial)
+Name[zh_CN]=UU 远程主机（非官方）
+GenericName=Remote Assistance Host
+GenericName[zh_CN]=远程被控端与协助主机
+Comment=Unofficial NetEase UU Remote host window and remote assistance (Nadi OS Optimized)
+Comment[zh_CN]=UU 远程（非官方）被控端主窗口与远程协助（专为 Nadi OS 优化）
+Icon=io.github.vallierdev.UuRemote
+Exec=uuremote-nadi-launch host
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=uu;remote;host;assist;UU远程;被控端;远程协助;
+StartupNotify=true
+StartupWMClass=uu-remote-linux

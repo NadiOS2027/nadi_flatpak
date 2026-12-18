@@ -1,0 +1,1011 @@
+diff --git a/c_engine/wayland_engine.c b/c_engine/wayland_engine.c
+index 97915b2..520f5b4 100644
+--- a/c_engine/wayland_engine.c
++++ b/c_engine/wayland_engine.c
+@@ -81,7 +81,13 @@ struct output {
+ static struct output outputs[32];
+ static unsigned output_count, selected;
+ static uint32_t width,height;
+-static int initialized,niri,hyprland,live_outputs;
++static int initialized,niri,hyprland,veyra,live_outputs;
++static int has_veyra_desktop(void) {
++    const char *ipc=getenv("VEYRA_IPC_SOCKET");
++    if(ipc && *ipc) return 1;
++    const char *desk=getenv("XDG_CURRENT_DESKTOP");
++    return desk && strcasestr(desk,"veyra")!=NULL;
++}
+ static uint64_t output_revision,selected_revision;
+ static double selected_scale;
+ 
+@@ -617,8 +623,9 @@ int uu_wl_init(int32_t *w,int32_t *h) {
+     const char *hypr_sig=getenv("HYPRLAND_INSTANCE_SIGNATURE");
+     niri=niri_sock && *niri_sock;
+     hyprland=!niri && hypr_sig && *hypr_sig;
++    veyra=!niri && !hyprland && has_veyra_desktop();
+     const char *multi=getenv("UU_WAYLAND_MULTISCREEN");
+-    live_outputs=(hyprland || niri) && multi && !strcmp(multi,"1");
++    live_outputs=(hyprland || niri || veyra) && multi && !strcmp(multi,"1");
+     const char *dma=getenv("UU_WAYLAND_DMABUF"); dmabuf_requested=dma && !strcmp(dma,"1");
+     display=wl_display_connect(NULL); if (!display) goto end;
+     registry=wl_display_get_registry(display);
+@@ -633,13 +640,13 @@ int uu_wl_init(int32_t *w,int32_t *h) {
+     for(selected=0;selected<output_count;selected++) {
+         const struct output *o=&outputs[selected];
+         if(o->handle && (!name || !*name || !strcmp(o->name,name)) &&
+-           uu_output_transform_supported(o->transform,niri,hyprland,o->width,o->height)) break;
++           uu_output_transform_supported(o->transform,niri || veyra,hyprland,o->width,o->height)) break;
+     }
+     const char *demand=getenv("UU_WAYLAND_DEMAND");
+     if(selected==output_count && live_outputs && (!demand || strcmp(demand,"1"))) {
+         for(selected=0;selected<output_count;selected++) {
+             const struct output *o=&outputs[selected];
+-            if(o->handle && uu_output_transform_supported(o->transform,niri,hyprland,o->width,o->height)) break;
++            if(o->handle && uu_output_transform_supported(o->transform,niri || veyra,hyprland,o->width,o->height)) break;
+         }
+     }
+     if(selected==output_count) goto end;
+@@ -674,7 +681,7 @@ int uu_wl_init(int32_t *w,int32_t *h) {
+     /* Read dimensions and revision after the last sync_display() so they stay consistent
+        even if unrelated output metadata changed during keymap upload. */
+     const struct output *chosen=&outputs[selected];
+-    if(!chosen->handle || !uu_output_transform_supported(chosen->transform,niri,hyprland,chosen->width,chosen->height)) goto end;
++    if(!chosen->handle || !uu_output_transform_supported(chosen->transform,niri || veyra,hyprland,chosen->width,chosen->height)) goto end;
+     width=chosen->width; height=chosen->height;
+     if(chosen->transform&1) {uint32_t t=width;width=height;height=t;}
+     if(!width || !height || width>16384 || height>16384 || (uint64_t)width*height*4>256*1024*1024) goto end;
+@@ -702,7 +709,7 @@ static int select_output(const char *name,uint32_t expected_w,uint32_t expected_
+     const struct output *output=&outputs[target];
+     const uint64_t revision=output->revision;
+     uint32_t w=output->width,h=output->height;
+-    if(!uu_output_transform_supported(output->transform,niri,hyprland,w,h)) goto end;
++    if(!uu_output_transform_supported(output->transform,niri || veyra,hyprland,w,h)) goto end;
+     if(output->transform&1) {uint32_t t=w;w=h;h=t;}
+     if(w!=expected_w || h!=expected_h || !w || !h || w>16384 || h>16384 || (uint64_t)w*h*4>256*1024*1024) goto end;
+     struct zwlr_virtual_pointer_v1 *next=NULL;
+@@ -804,7 +811,7 @@ retry:;
+         pending=0; goto retry;
+     }
+     if(!selected_live() || frame->failed || !frame->pixels) goto end;
+-    const int transform=uu_capture_transform(outputs[selected].transform,niri,hyprland,
++    const int transform=uu_capture_transform(outputs[selected].transform,niri || veyra,hyprland,
+         outputs[selected].width,outputs[selected].height,frame->width,frame->height);
+     if(transform<0) goto end;
+     zwlr_screencopy_frame_v1_destroy(frame->handle); frame->handle=NULL;
+@@ -859,7 +866,7 @@ int uu_wl_move(int32_t x,int32_t y,int relative) {
+         else if(x>=0 && y>=0 && x<(int32_t)width && y<(int32_t)height) {
+             uint32_t sx,sy,sw=outputs[selected].width,sh=outputs[selected].height;
+             /* niri/Smithay applies the output transform to absolute device coordinates. */
+-            if(niri) uu_source_pixel(outputs[selected].transform,sw,sh,x,y,&sx,&sy);
++            if(niri || veyra) uu_source_pixel(outputs[selected].transform,sw,sh,x,y,&sx,&sy);
+             else {sx=x;sy=y;sw=width;sh=height;}
+             zwlr_virtual_pointer_v1_motion_absolute(pointer,timestamp(),sx,sy,sw,sh);
+         }
+diff --git a/src/main.rs b/src/main.rs
+index e9f9e49..71b09da 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -13,6 +13,7 @@ mod desktop_power;
+ mod portal;
+ mod network_diagnostics;
+ mod session_ice;
++mod veyra;
+ mod wayland;
+ mod auth;
+ mod assist;
+@@ -1050,6 +1051,9 @@ async fn serve(mut capture: Arc<ScreenCapture>, input: Arc<InputInjector>, shutd
+                             // Compare with this capture, not the engine: a live stream may already have refreshed it.
+                             && tokio::task::spawn_blocking(crate::capture::x11_size).await.ok().flatten().is_some_and(|size| size!=(capture.width,capture.height));
+                         if resized { log::info!("Desktop geometry changed since startup; reinitializing capture"); }
++                        if desktop && portal_desktop.is_none() && wayland::live_outputs() {
++                            let _ = tokio::task::spawn_blocking(crate::veyra::ensure_virtual_display_for_session).await;
++                        }
+                         let session_capture=if desktop && portal_desktop.is_none() && (capture.init_error.is_some() || resized || wayland::live_outputs()) {
+                             match tokio::task::spawn_blocking(ScreenCapture::new).await {
+                                 Ok(Ok(screen))=>{ capture=Arc::new(screen);capture.clone() },
+@@ -1145,6 +1149,7 @@ async fn serve(mut capture: Arc<ScreenCapture>, input: Arc<InputInjector>, shutd
+                     let screen = if live {
+                         let takeover_input = input.clone();
+                         match tokio::task::spawn_blocking(move || -> Result<(u32, u32), String> {
++                            crate::veyra::ensure_virtual_display_for_session();
+                             for _ in 0..3 {
+                                 let plan = wayland::prepare_live()?;
+                                 match takeover_input.try_takeover_desktop(|| wayland::activate_live(plan)) {
+diff --git a/src/privacy_screen/backend.rs b/src/privacy_screen/backend.rs
+index 404bdf8..abe2f40 100644
+--- a/src/privacy_screen/backend.rs
++++ b/src/privacy_screen/backend.rs
+@@ -28,6 +28,7 @@ pub trait Backend: Send + Sync {
+ /// The backend for this session, if the desktop has one.
+ pub fn detect() -> Option<&'static dyn Backend> {
+     if cfg!(test) { return None; }
++    if super::veyra::detected() { return Some(&super::veyra::Veyra); }
+     if super::kde::Kde::detected() { return Some(&super::kde::Kde); }
+     if super::gnome::detected() { return Some(&super::gnome::Gnome); }
+     if super::x11::detected() { return Some(&super::x11::X11); }
+@@ -35,6 +36,7 @@ pub fn detect() -> Option<&'static dyn Backend> {
+ }
+ pub fn named(name: &str) -> Option<&'static dyn Backend> {
+     match name {
++        super::veyra::NAME => Some(&super::veyra::Veyra),
+         super::kde::NAME => Some(&super::kde::Kde),
+         super::gnome::NAME => Some(&super::gnome::Gnome),
+         super::x11::NAME => Some(&super::x11::X11),
+diff --git a/src/privacy_screen/mod.rs b/src/privacy_screen/mod.rs
+index d5bd5e4..c358a23 100644
+--- a/src/privacy_screen/mod.rs
++++ b/src/privacy_screen/mod.rs
+@@ -11,6 +11,7 @@ mod mode;
+ mod protocol;
+ mod record;
+ mod tool;
++mod veyra;
+ mod x11;
+ 
+ pub use mode::Mode;
+diff --git a/src/privacy_screen/veyra.rs b/src/privacy_screen/veyra.rs
+new file mode 100644
+index 0000000..8cb61d8
+--- /dev/null
++++ b/src/privacy_screen/veyra.rs
+@@ -0,0 +1,43 @@
++//! Veyra / Nadi OS hardware DRM DPMS privacy screen backend.
++
++use super::{
++    backend::{Backend, Entered},
++    record::Journal,
++    Mode,
++};
++
++pub const NAME: &str = "veyra";
++
++pub struct Veyra;
++
++pub fn detected() -> bool {
++    crate::veyra::detected()
++}
++
++impl Backend for Veyra {
++    fn name(&self) -> &'static str {
++        NAME
++    }
++
++    fn unavailable(&self, mode: Mode) -> Option<String> {
++        match mode {
++            Mode::ScreenOff => None,
++            Mode::Picture => Some(
++                "Veyra hardware privacy screen supports ScreenOff (DPMS) mode".into(),
++            ),
++        }
++    }
++
++    fn enter(&self, mode: Mode, journal: &mut Journal) -> Result<Entered, String> {
++        if let Some(reason) = self.unavailable(mode) {
++            return Err(reason);
++        }
++        journal.save(&serde_json::json!({ "physical_dpms_off": true }))?;
++        crate::veyra::set_physical_dpms_off(true)?;
++        Ok(Entered::default())
++    }
++
++    fn leave(&self, _data: &serde_json::Value) -> Result<(), String> {
++        crate::veyra::set_physical_dpms_off(false)
++    }
++}
+diff --git a/src/system_actions.rs b/src/system_actions.rs
+index d00e4e7..ad34d0e 100644
+--- a/src/system_actions.rs
++++ b/src/system_actions.rs
+@@ -336,6 +336,7 @@ impl PeerActions {
+         state.desktop_sessions = state.desktop_sessions.saturating_sub(1);
+         crate::privacy_screen::session_ended();
+         if state.desktop_sessions > 0 { return; }
++        std::thread::spawn(crate::veyra::session_end_virtual_display);
+         crate::virtual_audio::disable();
+         if !state.settings.mute_permanent { restore_mute(&mut state); }
+         let auto_lock = state.settings.auto_lock;
+diff --git a/src/veyra.rs b/src/veyra.rs
+new file mode 100644
+index 0000000..b599c67
+--- /dev/null
++++ b/src/veyra.rs
+@@ -0,0 +1,625 @@
++//! Native Veyra compositor / Nadi OS virtual display & remote privacy integration.
++//! Communicates with `org.veyra.Services1` over the session D-Bus (async `zbus` on a bounded
++//! runtime), with a direct `VEYRA_IPC_SOCKET` NDJSON fallback.
++
++use std::io::{BufRead, BufReader, Write};
++use std::os::unix::net::UnixStream;
++use std::path::PathBuf;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::Mutex;
++use std::time::{Duration, Instant};
++
++use serde::Deserialize;
++use serde_json::{json, Value};
++
++const DBUS_DEST: &str = "org.veyra.Services1";
++const DBUS_CONFIG_PATH: &str = "/org/veyra/Services1/Config";
++const DBUS_CONFIG_IFACE: &str = "org.veyra.Services1.Config";
++const DBUS_SYSTEM_PATH: &str = "/org/veyra/Services1/System";
++const DBUS_SYSTEM_IFACE: &str = "org.veyra.Services1.System";
++
++const VIRTUAL_OUTPUT_NAME: &str = "VIRTUAL-1";
++const DBUS_TIMEOUT: Duration = Duration::from_millis(1200);
++const IPC_TIMEOUT: Duration = Duration::from_millis(800);
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct RemoteConfig {
++    pub virtual_display_enabled: bool,
++    pub virtual_width: u32,
++    pub virtual_height: u32,
++    pub virtual_refresh_hz: u32,
++    pub virtual_scale: f64,
++    pub exclusive_physical_dpms: bool,
++    pub allow_lock_screen: bool,
++}
++
++impl Default for RemoteConfig {
++    fn default() -> Self {
++        Self {
++            virtual_display_enabled: true,
++            virtual_width: 1920,
++            virtual_height: 1200,
++            virtual_refresh_hz: 60,
++            virtual_scale: 1.0,
++            exclusive_physical_dpms: false,
++            allow_lock_screen: true,
++        }
++    }
++}
++
++#[derive(Debug, Deserialize)]
++struct CompositorOutputWire {
++    name: String,
++    #[serde(default = "default_true")]
++    enabled: bool,
++    #[serde(rename = "virtual", default)]
++    is_virtual: bool,
++    #[serde(default)]
++    x: i32,
++    #[serde(default)]
++    y: i32,
++    #[serde(default)]
++    physical_w: i32,
++    #[serde(default)]
++    physical_h: i32,
++    #[serde(default = "default_refresh")]
++    refresh_mhz: i32,
++    #[serde(default)]
++    transform: String,
++    #[serde(default = "default_scale")]
++    requested_scale: f64,
++}
++
++#[derive(Debug, Deserialize)]
++struct RemoteSectionWire {
++    #[serde(default = "default_true")]
++    virtual_display_enabled: bool,
++    #[serde(default = "default_width")]
++    virtual_width: u32,
++    #[serde(default = "default_height")]
++    virtual_height: u32,
++    #[serde(default = "default_hz")]
++    virtual_refresh_hz: u32,
++    #[serde(default = "default_scale")]
++    virtual_scale: f64,
++    #[serde(default)]
++    exclusive_physical_dpms: bool,
++    #[serde(default = "default_true")]
++    allow_lock_screen: bool,
++}
++
++fn default_true() -> bool { true }
++fn default_refresh() -> i32 { 60_000 }
++fn default_width() -> u32 { 1920 }
++fn default_height() -> u32 { 1200 }
++fn default_hz() -> u32 { 60 }
++fn default_scale() -> f64 { 1.0 }
++
++static VIRTUAL_OWNED: AtomicBool = AtomicBool::new(false);
++static SESSION_BASE_CFG: Mutex<Option<RemoteConfig>> = Mutex::new(None);
++
++pub fn detected() -> bool {
++    if std::env::var_os("VEYRA_IPC_SOCKET").is_some_and(|v| !v.is_empty()) {
++        return true;
++    }
++    std::env::var("XDG_CURRENT_DESKTOP")
++        .map(|d| d.to_ascii_lowercase().contains("veyra"))
++        .unwrap_or(false)
++}
++
++pub fn virtual_display_active() -> bool {
++    VIRTUAL_OWNED.load(Ordering::Acquire)
++}
++
++fn run_dbus<T, F>(timeout: Duration, fut: F) -> Result<T, String>
++where
++    T: Send + 'static,
++    F: std::future::Future<Output = Result<T, String>> + Send + 'static,
++{
++    let exec = move || {
++        let rt = tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()
++            .map_err(|e| format!("tokio runtime: {e}"))?;
++        rt.block_on(async move {
++            tokio::time::timeout(timeout, fut)
++                .await
++                .map_err(|_| "Veyra D-Bus request timed out".to_string())?
++        })
++    };
++    if tokio::runtime::Handle::try_current().is_ok() {
++        std::thread::spawn(exec)
++            .join()
++            .map_err(|_| "Veyra D-Bus worker panicked".to_string())?
++    } else {
++        exec()
++    }
++}
++
++async fn dbus_call_string<B>(path: &str, iface: &str, method: &str, body: B) -> Result<String, String>
++where
++    B: serde::ser::Serialize + zbus::zvariant::DynamicType + Send,
++{
++    let conn = zbus::Connection::session()
++        .await
++        .map_err(|e| format!("session D-Bus: {e}"))?;
++    let reply = conn
++        .call_method(Some(DBUS_DEST), path, Some(iface), method, &body)
++        .await
++        .map_err(|e| format!("D-Bus {iface}.{method}: {e}"))?;
++    reply
++        .body()
++        .deserialize::<String>()
++        .map_err(|e| format!("D-Bus reply decode: {e}"))
++}
++
++fn resolve_ipc_socket_path() -> Option<PathBuf> {
++    if let Some(sock) = std::env::var_os("VEYRA_IPC_SOCKET").filter(|v| !v.is_empty()) {
++        return Some(PathBuf::from(sock));
++    }
++    let display = std::env::var("WAYLAND_DISPLAY").ok().filter(|v| !v.is_empty())?;
++    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
++        .filter(|v| !v.is_empty())
++        .map(PathBuf::from)
++        .unwrap_or_else(|| PathBuf::from("/tmp"));
++    let path = runtime.join(format!("veyra-ipc-{display}.sock"));
++    path.exists().then_some(path)
++}
++
++fn ipc_exchange(req: &Value) -> Result<Value, String> {
++    let path = resolve_ipc_socket_path().ok_or_else(|| "VEYRA_IPC_SOCKET unavailable".to_string())?;
++    let stream = UnixStream::connect(&path).map_err(|e| format!("Veyra IPC connect: {e}"))?;
++    let _ = stream.set_read_timeout(Some(IPC_TIMEOUT));
++    let _ = stream.set_write_timeout(Some(IPC_TIMEOUT));
++    let mut writer = stream.try_clone().map_err(|e| format!("Veyra IPC clone: {e}"))?;
++    let line = format!("{req}\n");
++    writer.write_all(line.as_bytes()).map_err(|e| format!("Veyra IPC write: {e}"))?;
++    writer.flush().map_err(|e| format!("Veyra IPC flush: {e}"))?;
++    let mut reader = BufReader::new(stream);
++    let mut resp = String::new();
++    reader.read_line(&mut resp).map_err(|e| format!("Veyra IPC read: {e}"))?;
++    serde_json::from_str(&resp).map_err(|e| format!("Veyra IPC JSON: {e}"))
++}
++
++fn check_ok_reply(reply_json: &str) -> Result<(), String> {
++    let val: Value = serde_json::from_str(reply_json).map_err(|e| format!("invalid Veyra reply JSON: {e}"))?;
++    if val.get("ok").and_then(Value::as_bool) == Some(true) {
++        return Ok(());
++    }
++    let err = val
++        .get("error")
++        .and_then(Value::as_str)
++        .unwrap_or("Veyra compositor rejected command");
++    Err(err.to_string())
++}
++
++fn transform_code(name: &str) -> u8 {
++    match name.trim().to_ascii_lowercase().as_str() {
++        "90" => 1,
++        "180" => 2,
++        "270" => 3,
++        "flipped" => 4,
++        "flipped-90" => 5,
++        "flipped-180" => 6,
++        "flipped-270" => 7,
++        _ => 0,
++    }
++}
++
++pub(crate) fn parse_outputs_json(json_str: &str, preferred: &str) -> Result<Vec<crate::wayland::Output>, &'static str> {
++    let root: Value = serde_json::from_str(json_str).map_err(|_| "Invalid Veyra outputs JSON")?;
++    let outputs_val = root
++        .get("outputs")
++        .or_else(|| root.get("state").and_then(|s| s.get("outputs")))
++        .ok_or("Missing Veyra outputs list")?;
++    let wires: Vec<CompositorOutputWire> =
++        serde_json::from_value(outputs_val.clone()).map_err(|_| "Invalid Veyra output schema")?;
++
++    let mut out = Vec::new();
++    let mut virtual_names = Vec::new();
++    for w in wires {
++        if !w.enabled || w.physical_w <= 0 || w.physical_h <= 0 {
++            continue;
++        }
++        if w.is_virtual || w.name == VIRTUAL_OUTPUT_NAME {
++            virtual_names.push(w.name.clone());
++        }
++        let scale = if w.requested_scale.is_finite() && w.requested_scale > 0.0 {
++            w.requested_scale
++        } else {
++            1.0
++        };
++        let fps = (w.refresh_mhz / 1000).max(1);
++        out.push(crate::wayland::Output {
++            id: 0,
++            name: w.name,
++            width: w.physical_w as u32,
++            height: w.physical_h as u32,
++            fps,
++            x: w.x,
++            y: w.y,
++            scale,
++            transform: transform_code(&w.transform),
++        });
++    }
++
++    if out.is_empty() {
++        return Err("No active Veyra outputs");
++    }
++
++    if !preferred.is_empty() {
++        if let Some(pos) = out.iter().position(|o| o.name == preferred) {
++            if pos > 0 {
++                let item = out.remove(pos);
++                out.insert(0, item);
++            }
++        }
++    } else if !virtual_names.is_empty() {
++        if let Some(pos) = out
++            .iter()
++            .position(|o| o.name == VIRTUAL_OUTPUT_NAME)
++            .or_else(|| out.iter().position(|o| virtual_names.contains(&o.name)))
++        {
++            if pos > 0 {
++                let item = out.remove(pos);
++                out.insert(0, item);
++            }
++        }
++    }
++
++    for (idx, item) in out.iter_mut().enumerate() {
++        item.id = idx;
++    }
++    Ok(out)
++}
++
++pub(crate) fn parse_remote_config_json(json_str: &str) -> RemoteConfig {
++    let Ok(root) = serde_json::from_str::<Value>(json_str) else {
++        return RemoteConfig::default();
++    };
++    let Some(remote_val) = root.get("remote") else {
++        return RemoteConfig::default();
++    };
++    let Ok(wire) = serde_json::from_value::<RemoteSectionWire>(remote_val.clone()) else {
++        return RemoteConfig::default();
++    };
++    RemoteConfig {
++        virtual_display_enabled: wire.virtual_display_enabled,
++        virtual_width: wire.virtual_width.clamp(640, 7680),
++        virtual_height: wire.virtual_height.clamp(480, 4320),
++        virtual_refresh_hz: wire.virtual_refresh_hz.clamp(24, 240),
++        virtual_scale: if wire.virtual_scale.is_finite() {
++            wire.virtual_scale.clamp(0.5, 4.0)
++        } else {
++            1.0
++        },
++        exclusive_physical_dpms: wire.exclusive_physical_dpms,
++        allow_lock_screen: wire.allow_lock_screen,
++    }
++}
++
++pub fn load_remote_config() -> RemoteConfig {
++    match run_dbus(DBUS_TIMEOUT, async {
++        dbus_call_string(DBUS_CONFIG_PATH, DBUS_CONFIG_IFACE, "GetConfigJson", ()).await
++    }) {
++        Ok(json_str) => parse_remote_config_json(&json_str),
++        Err(err) => {
++            log::debug!("Falling back to default Veyra remote config: {err}");
++            RemoteConfig::default()
++        }
++    }
++}
++
++pub fn query_outputs(preferred: &str) -> Result<Vec<crate::wayland::Output>, &'static str> {
++    if let Ok(json_str) = run_dbus(DBUS_TIMEOUT, async {
++        dbus_call_string(
++            DBUS_SYSTEM_PATH,
++            DBUS_SYSTEM_IFACE,
++            "GetCompositorOutputsJson",
++            (),
++        )
++        .await
++    }) {
++        if let Ok(outputs) = parse_outputs_json(&json_str, preferred) {
++            return Ok(outputs);
++        }
++    }
++
++    if let Ok(reply) = ipc_exchange(&json!({ "version": 1, "cmd": "get_state" })) {
++        return parse_outputs_json(&reply.to_string(), preferred);
++    }
++
++    Err("Veyra monitor query unavailable")
++}
++
++fn create_virtual_output(cfg: &RemoteConfig, width: u32, height: u32) -> Result<(), String> {
++    let w = i32::try_from(width).map_err(|_| "invalid virtual display width".to_string())?;
++    let h = i32::try_from(height).map_err(|_| "invalid virtual display height".to_string())?;
++    let refresh_mhz = i32::try_from(cfg.virtual_refresh_hz.saturating_mul(1000))
++        .map_err(|_| "invalid virtual display refresh".to_string())?;
++    let scale = cfg.virtual_scale;
++    let exclusive = cfg.exclusive_physical_dpms;
++
++    match run_dbus(DBUS_TIMEOUT, async move {
++        dbus_call_string(
++            DBUS_SYSTEM_PATH,
++            DBUS_SYSTEM_IFACE,
++            "CreateVirtualOutput",
++            (VIRTUAL_OUTPUT_NAME, w, h, refresh_mhz, scale, exclusive),
++        )
++        .await
++    }) {
++        Ok(reply) => check_ok_reply(&reply),
++        Err(dbus_err) => {
++            let reply = ipc_exchange(&json!({
++                "version": 1,
++                "cmd": "create_virtual_output",
++                "name": VIRTUAL_OUTPUT_NAME,
++                "width": w,
++                "height": h,
++                "refresh_mhz": refresh_mhz,
++                "scale": scale,
++                "exclusive": exclusive,
++            }))
++            .map_err(|ipc_err| format!("{dbus_err}; {ipc_err}"))?;
++            check_ok_reply(&reply.to_string())
++        }
++    }
++}
++
++fn destroy_virtual_output() -> Result<(), String> {
++    match run_dbus(DBUS_TIMEOUT, async {
++        dbus_call_string(
++            DBUS_SYSTEM_PATH,
++            DBUS_SYSTEM_IFACE,
++            "DestroyVirtualOutput",
++            (VIRTUAL_OUTPUT_NAME,),
++        )
++        .await
++    }) {
++        Ok(reply) => check_ok_reply(&reply),
++        Err(dbus_err) => {
++            let reply = ipc_exchange(&json!({
++                "version": 1,
++                "cmd": "destroy_virtual_output",
++                "name": VIRTUAL_OUTPUT_NAME,
++            }))
++            .map_err(|ipc_err| format!("{dbus_err}; {ipc_err}"))?;
++            check_ok_reply(&reply.to_string())
++        }
++    }
++}
++
++pub fn set_physical_dpms_off(off: bool) -> Result<(), String> {
++    let flag: i32 = if off { 1 } else { 0 };
++    match run_dbus(DBUS_TIMEOUT, async move {
++        dbus_call_string(
++            DBUS_SYSTEM_PATH,
++            DBUS_SYSTEM_IFACE,
++            "SetRemoteConfig",
++            (flag, -1i32),
++        )
++        .await
++    }) {
++        Ok(reply) => check_ok_reply(&reply),
++        Err(dbus_err) => {
++            let reply = ipc_exchange(&json!({
++                "version": 1,
++                "cmd": "set_remote_config",
++                "physical_dpms_off": off,
++            }))
++            .map_err(|ipc_err| format!("{dbus_err}; {ipc_err}"))?;
++            check_ok_reply(&reply.to_string())
++        }
++    }
++}
++
++fn wait_for_virtual_output(width: u32, height: u32) -> Option<Vec<crate::wayland::Output>> {
++    let deadline = Instant::now() + Duration::from_millis(650);
++    for _ in 0..12 {
++        if let Ok(outputs) = query_outputs(VIRTUAL_OUTPUT_NAME) {
++            if outputs
++                .iter()
++                .any(|o| o.name == VIRTUAL_OUTPUT_NAME && o.width == width && o.height == height)
++            {
++                return Some(outputs);
++            }
++        }
++        if Instant::now() >= deadline {
++            break;
++        }
++        std::thread::sleep(Duration::from_millis(50));
++    }
++    None
++}
++
++pub fn ensure_virtual_display_for_session() {
++    if !detected() {
++        return;
++    }
++    if std::env::var("UU_VEYRA_VIRTUAL_DISPLAY").as_deref() == Ok("0") {
++        return;
++    }
++    let cfg = load_remote_config();
++    if !cfg.virtual_display_enabled {
++        return;
++    }
++    let already_exists = match create_virtual_output(&cfg, cfg.virtual_width, cfg.virtual_height) {
++        Ok(()) => {
++            VIRTUAL_OWNED.store(true, Ordering::Release);
++            false
++        }
++        Err(ref err) if err.contains("output_already_exists") => true,
++        Err(err) => {
++            log::warn!("Failed to create Veyra virtual display: {err}");
++            return;
++        }
++    };
++    if let Ok(mut guard) = SESSION_BASE_CFG.lock() {
++        *guard = Some(cfg);
++    }
++    let _ = wait_for_virtual_output(cfg.virtual_width, cfg.virtual_height);
++    if std::env::var("UU_WAYLAND_OUTPUT")
++        .unwrap_or_default()
++        .is_empty()
++    {
++        crate::wayland::prefer_output_for_next_session(VIRTUAL_OUTPUT_NAME);
++    }
++    log::info!(
++        "Veyra virtual display {}: {}x{}@{}Hz (scale={}, exclusive_dpms={})",
++        if already_exists {
++            "already present"
++        } else {
++            "ready"
++        },
++        cfg.virtual_width,
++        cfg.virtual_height,
++        cfg.virtual_refresh_hz,
++        cfg.virtual_scale,
++        cfg.exclusive_physical_dpms
++    );
++}
++
++fn fit_virtual_size(w: u32, h: u32) -> (u32, u32) {
++    let clamp_even = |val: u32, lo: u32, hi: u32| -> u32 {
++        let v = val.clamp(lo, hi);
++        (v & !1).max(lo)
++    };
++    (clamp_even(w, 640, 7680), clamp_even(h, 480, 4320))
++}
++
++pub fn resize_virtual_display(request: crate::desktop_mode::Request) -> Option<(u32, u32)> {
++    if !detected() || !virtual_display_active() {
++        return None;
++    }
++    let cfg = SESSION_BASE_CFG
++        .lock()
++        .ok()
++        .and_then(|g| *g)
++        .unwrap_or_else(load_remote_config);
++
++    let (target_w, target_h) = match request {
++        crate::desktop_mode::Request::Native => (cfg.virtual_width, cfg.virtual_height),
++        crate::desktop_mode::Request::Size(w, h) => fit_virtual_size(w, h),
++    };
++
++    if let Ok(outputs) = query_outputs(VIRTUAL_OUTPUT_NAME) {
++        if outputs
++            .iter()
++            .any(|o| o.name == VIRTUAL_OUTPUT_NAME && o.width == target_w && o.height == target_h)
++        {
++            return None;
++        }
++    }
++
++    if let Err(err) = create_virtual_output(&cfg, target_w, target_h) {
++        log::warn!("Failed to resize Veyra virtual display to {target_w}x{target_h}: {err}");
++        return None;
++    }
++
++    let outputs = wait_for_virtual_output(target_w, target_h)?;
++    crate::wayland::refresh_live(outputs, || {}, true);
++    log::info!("Veyra virtual display resized to {target_w}x{target_h}");
++    Some((target_w, target_h))
++}
++
++pub fn session_end_virtual_display() {
++    if !VIRTUAL_OWNED.swap(false, Ordering::SeqCst) {
++        return;
++    }
++    if let Err(err) = destroy_virtual_output() {
++        log::warn!("Failed to destroy Veyra virtual display on session end: {err}");
++    } else {
++        log::info!("Veyra virtual display destroyed on session end");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parse_outputs_json_prioritizes_virtual_and_respects_preferred() {
++        let payload = r#"{
++            "ok": true,
++            "outputs": [
++                {
++                    "name": "DP-1",
++                    "enabled": true,
++                    "virtual": false,
++                    "x": 0,
++                    "y": 0,
++                    "physical_w": 5120,
++                    "physical_h": 2880,
++                    "refresh_mhz": 60000,
++                    "transform": "90",
++                    "requested_scale": 2.0
++                },
++                {
++                    "name": "HDMI-A-1",
++                    "enabled": false,
++                    "virtual": false,
++                    "x": 0,
++                    "y": 0,
++                    "physical_w": 1920,
++                    "physical_h": 1080,
++                    "refresh_mhz": 60000,
++                    "transform": "normal",
++                    "requested_scale": 1.0
++                },
++                {
++                    "name": "VIRTUAL-1",
++                    "enabled": true,
++                    "virtual": true,
++                    "x": 2560,
++                    "y": 0,
++                    "physical_w": 2560,
++                    "physical_h": 1600,
++                    "refresh_mhz": 120000,
++                    "transform": "normal",
++                    "requested_scale": 1.5
++                }
++            ]
++        }"#;
++
++        let auto = parse_outputs_json(payload, "").expect("parse outputs");
++        assert_eq!(auto.len(), 2);
++        assert_eq!(auto[0].name, "VIRTUAL-1");
++        assert_eq!(auto[0].id, 0);
++        assert_eq!((auto[0].width, auto[0].height, auto[0].fps), (2560, 1600, 120));
++        assert_eq!(auto[0].scale, 1.5);
++        assert_eq!(auto[1].name, "DP-1");
++        assert_eq!(auto[1].transform, 1);
++
++        let explicit = parse_outputs_json(payload, "DP-1").expect("preferred DP-1");
++        assert_eq!(explicit[0].name, "DP-1");
++        assert_eq!(explicit[1].name, "VIRTUAL-1");
++    }
++
++    #[test]
++    fn parse_remote_config_json_reads_defaults_and_overrides() {
++        let def = parse_remote_config_json("{}");
++        assert_eq!(def, RemoteConfig::default());
++
++        let custom = parse_remote_config_json(
++            r#"{
++                "remote": {
++                    "virtual_display_enabled": false,
++                    "virtual_width": 3024,
++                    "virtual_height": 1964,
++                    "virtual_refresh_hz": 120,
++                    "virtual_scale": 2.0,
++                    "exclusive_physical_dpms": true,
++                    "allow_lock_screen": false
++                }
++            }"#,
++        );
++        assert!(!custom.virtual_display_enabled);
++        assert_eq!(custom.virtual_width, 3024);
++        assert_eq!(custom.virtual_height, 1964);
++        assert_eq!(custom.virtual_refresh_hz, 120);
++        assert_eq!(custom.virtual_scale, 2.0);
++        assert!(custom.exclusive_physical_dpms);
++        assert!(!custom.allow_lock_screen);
++    }
++}
+diff --git a/src/wayland.rs b/src/wayland.rs
+index 962b62d..600b88f 100644
+--- a/src/wayland.rs
++++ b/src/wayland.rs
+@@ -237,12 +237,12 @@ pub fn text_probe()->Result<(),String> {
+ #[derive(Clone, Debug, Default, PartialEq)]
+ pub struct Output {
+     pub id:usize, pub name:String, pub width:u32, pub height:u32, pub fps:i32, pub x:i32, pub y:i32,
+-    scale:f64, transform:u8,
++    pub(crate) scale:f64, pub(crate) transform:u8,
+ }
+ struct Inventory { outputs:Arc<[Output]>, x11:bool, portal:bool }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-enum LiveCompositor { Hyprland, Niri }
++enum LiveCompositor { Hyprland, Niri, Veyra }
+ 
+ #[derive(Default)]
+ struct LiveTopology {
+@@ -298,18 +298,54 @@ fn live_compositor()->Option<LiveCompositor> {
+         }
+         if std::env::var_os("NIRI_SOCKET").is_some_and(|v|!v.is_empty()) {Some(LiveCompositor::Niri)}
+         else if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|v|!v.is_empty()) {Some(LiveCompositor::Hyprland)}
++        else if crate::veyra::detected() {Some(LiveCompositor::Veyra)}
+         else {None}
+     })
+ }
+ 
+ pub fn live_outputs()->bool { live_compositor().is_some() }
+ 
++fn prefer_output_for_next_session_in(
++    state: &mut Selection,
++    topology: &mut LiveTopology,
++    name: &str,
++) {
++    if name.is_empty() {
++        return;
++    }
++    let target_id = topology
++        .connectors
++        .iter()
++        .position(|connector| connector == name)
++        .unwrap_or_else(|| {
++            topology.connectors.push(name.to_owned());
++            topology.connectors.len() - 1
++        });
++    if state.id != target_id || state.failed {
++        state.begin(target_id);
++        state.unavailable = true;
++        state.publish_portal();
++    }
++}
++
++/// Switches `SELECTION` so the next capture session binds `name` instead of staying on a
++/// previously active physical connector (for example when `VIRTUAL-1` is created while locked).
++pub fn prefer_output_for_next_session(name: &str) {
++    if !live_outputs() {
++        return;
++    }
++    let mut state = SELECTION.lock().unwrap();
++    let mut topology = live_topology().write().unwrap();
++    prefer_output_for_next_session_in(&mut state, &mut topology, name);
++}
++
+ // Compositor read-only monitor query. Bounded timeouts keep an unresponsive compositor from
+ // stalling a connection or blocking an input lock. No output descriptions leave this call.
+ pub fn query_live()->Result<Vec<Output>,&'static str> {
+     match live_compositor() {
+         Some(LiveCompositor::Hyprland)=>query_hyprland(),
+         Some(LiveCompositor::Niri)=>query_niri(),
++        Some(LiveCompositor::Veyra)=>crate::veyra::query_outputs(&std::env::var("UU_WAYLAND_OUTPUT").unwrap_or_default()),
+         None=>Err("Live Wayland monitor query unavailable"),
+     }
+ }
+@@ -1782,6 +1818,47 @@ mod selection_regressions {
+         assert!(check_live_capture_source(None,(state.id,state.generation)).is_ok());
+     }
+     #[test]
++    fn prefer_output_for_next_session_switches_selection_to_virtual_output() {
++        let hdmi = Output {name:"HDMI-A-3".into(),width:3840,height:2160,fps:60,scale:2.0,..Default::default()};
++        let virt = Output {name:"VIRTUAL-1".into(),width:3024,height:1890,fps:120,scale:2.0,..Default::default()};
++        let mut state = Selection::default();
++        let mut topology = LiveTopology::default();
++
++        let (rev, sel) = (topology.revision, (state.id, state.generation));
++        assert_eq!(
++            try_activate_topology(&mut state, &mut topology, vec![hdmi.clone()], false, rev, sel, |_| Ok(())),
++            Ok((3840, 2160))
++        );
++        assert_eq!(state.id, 0);
++
++        prefer_output_for_next_session_in(&mut state, &mut topology, "VIRTUAL-1");
++        assert_eq!(state.id, 1);
++        assert!(state.unavailable);
++
++        let (rev, sel) = (topology.revision, (state.id, state.generation));
++        let mut bound = Vec::new();
++        assert_eq!(
++            try_activate_topology(&mut state, &mut topology, vec![virt.clone(), hdmi.clone()], true, rev, sel, |o| {
++                bound.push(o.name.clone());
++                Ok(())
++            }),
++            Ok((3024, 1890))
++        );
++        assert_eq!(state.id, 1);
++        assert!(!state.unavailable);
++        assert_eq!(bound, vec!["VIRTUAL-1".to_string()]);
++
++        // Calling again while already healthy on VIRTUAL-1 preserves selection/generation cleanly.
++        let gen_before = state.generation;
++        prefer_output_for_next_session_in(&mut state, &mut topology, "VIRTUAL-1");
++        assert_eq!((state.id, state.generation, state.unavailable), (1, gen_before, false));
++
++        // If VIRTUAL-1 failed earlier, requesting preference clears failure and forces rebind.
++        state.mark_failed(1, state.generation, true, std::time::Instant::now());
++        prefer_output_for_next_session_in(&mut state, &mut topology, "VIRTUAL-1");
++        assert_eq!((state.id, state.generation, state.failed, state.unavailable), (1, gen_before + 1, false, true));
++    }
++    #[test]
+     fn manual_switch_releases_retry_guard_before_codec_wait() {
+         let t0=std::time::Instant::now();
+         let mut state=Selection::default();
+diff --git a/src/webrtc.rs b/src/webrtc.rs
+index 4acd090..5014926 100644
+--- a/src/webrtc.rs
++++ b/src/webrtc.rs
+@@ -1341,7 +1341,7 @@ impl WebRtcSession {
+                                 active_screen.portal.as_ref().map_or((active_screen.width, active_screen.height), |p| p.size())
+                             } else { (1920, 1080) };
+                             let input_size=crate::wayland::input_size(input_size);
+-                            let expected_selection=switched.as_ref().map_or(source_before, |(target, _)| *target);
++                            let mut expected_selection=switched.as_ref().map_or(source_before, |(target, _)| *target);
+                             let mut _manual_guard=None;
+                             if let Some((target, guard))=switched {
+                                 _manual_guard=guard;
+@@ -1392,6 +1392,20 @@ impl WebRtcSession {
+                                     },
+                                     None => None,
+                                 }
++                            } else if desktop && active_screen.init_error.is_none() && active_screen.portal.is_none()
++                                && active_screen.backend == crate::desktop_backend::DesktopBackend::Wayland
++                                && crate::veyra::virtual_display_active() && crate::desktop_mode::enabled() {
++                                match crate::capture_setting::requested_resolution(&rpc_fields) {
++                                    Some(request) => {
++                                        let res = tokio::task::spawn_blocking(move || crate::veyra::resize_virtual_display(request))
++                                            .await.ok().flatten();
++                                        if res.is_some() {
++                                            expected_selection = crate::wayland::selection();
++                                        }
++                                        res.filter(|size| *size != input_size)
++                                    },
++                                    None => None,
++                                }
+                             } else { None };
+                             let mut applied_size = resized.unwrap_or(input_size);
+                             let live_wayland = desktop && crate::wayland::live_outputs();
+@@ -1423,7 +1437,17 @@ impl WebRtcSession {
+                             // recovery is not blocked during a 10 s codec-switch wait.
+                             drop(_manual_guard);
+                             // Restart capture even when the encoded settings are unchanged (native size, no scaling).
+-                            if resized.is_some() { settings.send_modify(|s| s.source_generation = s.source_generation.wrapping_add(1)); }
++                            if resized.is_some() {
++                                settings.send_modify(|s| {
++                                    if live_wayland {
++                                        s.source_id = expected_selection.0;
++                                        s.source_generation = expected_selection.1;
++                                        s.output = None;
++                                    } else {
++                                        s.source_generation = s.source_generation.wrapping_add(1);
++                                    }
++                                });
++                            }
+                             let codec_changed = settings.borrow().codec != before.codec;
+                             if desktop && codec_changed && !track.wait_for_applied(revision, &settings).await {
+                                 log::warn!("Codec switch did not produce a transmitted frame; success reply withheld");

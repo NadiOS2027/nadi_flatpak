@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.vallierdev.UuRemote</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>UU Remote Unofficial</name>
+  <name xml:lang="zh_CN">UU 远程（非官方）</name>
+
+  <summary>Open-source native Linux host and viewer for NetEase UU Remote</summary>
+  <summary xml:lang="zh_CN">专为 Nadi OS 优化的网易 UU 远程开源原生 Linux 控制端与被控端</summary>
+
+  <developer id="io.github.vallierdev">
+    <name>VallierDev</name>
+  </developer>
+
+  <description>
+    <p>An unofficial, pure-Rust native Linux implementation compatible with NetEase UU Remote clients, combining the uuremote-viewer desktop controller and uuremote-server host daemon.</p>
+    <p>Packaged for Nadi OS with native Veyra virtual display creation (VIRTUAL-1) and dynamic viewer-resolution adaptation, hardware DRM DPMS privacy blanking, native Wayland GTK3 and SDL2 rendering, wlroots screencopy + hardware video encoding (NVENC/VAAPI/libx264), fcitx5 text-input-v3 support, and an integrated per-user host lifecycle shim.</p>
+    <p xml:lang="zh_CN">纯 Rust 编写的网易 UU 远程开源原生 Linux 实现，同时包含控制端（uuremote-viewer）与被控端（uuremote-server），无需 Wine，并深度集成 Nadi OS / Veyra 原生虚拟显示器与硬件防窥。</p>
+    <ul>
+      <li xml:lang="zh_CN">原生集成 Veyra VIRTUAL-1 虚拟显示器：远程接入自动按默认或控制端请求的任意分辨率创建并动态调整独立虚拟屏，断开后自动销毁并将窗口平滑归还物理屏</li>
+      <li xml:lang="zh_CN">原生支持 Veyra 硬件级 DRM DPMS 防窥模式与互斥息屏策略，在 Nadi OS 桌面中实时同步开关状态</li>
+      <li xml:lang="zh_CN">默认以纯 Wayland 原生方式运行 GTK3 与 SDL2 界面，支持 4K 画面传输、文件传输、终端与端口映射</li>
+      <li xml:lang="zh_CN">预置 fcitx5 Wayland 输入法桥接与桌面门户（GTK_USE_PORTAL=1）集成</li>
+      <li xml:lang="zh_CN">内置宿主引擎（libuu-wayland.so）与沙箱内被控端启停垫片，可直接切换“允许同账号控制本机”与远程协助窗口</li>
+      <li xml:lang="zh_CN">依托 Freedesktop 26.08 运行时提供完整 FFmpeg 硬件/软件编码支持（NVENC / VAAPI / libx264 / libx265）</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.vallierdev.UuRemote.desktop</launchable>
+  <url type="homepage">https://github.com/VallierDev/uu-remote-linux</url>
+  <url type="bugtracker">https://github.com/VallierDev/uu-remote-linux/issues</url>
+  <content_rating type="oars-1.1"/>
+
+  <categories>
+    <category>Network</category>
+    <category>RemoteAccess</category>
+  </categories>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>UU Remote Linux viewer window</caption>
+      <caption xml:lang="zh_CN">Linux 控制端设备列表窗口</caption>
+      <image type="source">https://raw.githubusercontent.com/VallierDev/uu-remote-linux/v0.2.85/docs/images/viewer-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>UU Remote Linux host window</caption>
+      <caption xml:lang="zh_CN">Linux 被控端主窗口与远程协助</caption>
+      <image type="source">https://raw.githubusercontent.com/VallierDev/uu-remote-linux/v0.2.85/docs/images/main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Dark appearance theme</caption>
+      <caption xml:lang="zh_CN">深色外观主题</caption>
+      <image type="source">https://raw.githubusercontent.com/VallierDev/uu-remote-linux/v0.2.85/docs/images/appearance-dark.png</image>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="0.2.85" date="2026-12-14"/>
+  </releases>
+
+  <custom>
+    <value key="X-Nadi-Optimized">true</value>
+    <value key="X-Nadi-Tags">纯 Wayland 原生;fcitx5 输入法;硬件编码支持;控制端+被控端双模</value>
+    <value key="X-Nadi-Note">专为 Nadi OS 优化封装 UU Remote Unofficial（v0.2.85）：原生 Wayland GTK3 + SDL2 渲染、fcitx5 text-input-v3 输入法、内置 libuu-wayland.so 与沙箱被控端启停垫片，兼容控制端与被控端桌面入口。</value>
+  </custom>
+</component>

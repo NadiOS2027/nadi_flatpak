@@ -1,0 +1,41 @@
+diff --git a/src/input_mapping.rs b/src/input_mapping.rs
+index cd7b54f..850e63b 100644
+--- a/src/input_mapping.rs
++++ b/src/input_mapping.rs
+@@ -50,6 +50,13 @@ pub fn windows_vk_to_keysym(vk: i32) -> Option<u64> {
+         0x6f => 0xffaf, // KP_Divide
+         0x90 => 0xff7f, // Num_Lock
+         0x91 => 0xff14, // Scroll_Lock
++        0xad => 0x1008ff12, // VK_VOLUME_MUTE -> XF86AudioMute
++        0xae => 0x1008ff11, // VK_VOLUME_DOWN -> XF86AudioLowerVolume
++        0xaf => 0x1008ff13, // VK_VOLUME_UP -> XF86AudioRaiseVolume
++        0xb0 => 0x1008ff17, // VK_MEDIA_NEXT_TRACK -> XF86AudioNext
++        0xb1 => 0x1008ff16, // VK_MEDIA_PREV_TRACK -> XF86AudioPrev
++        0xb2 => 0x1008ff15, // VK_MEDIA_STOP -> XF86AudioStop
++        0xb3 => 0x1008ff14, // VK_MEDIA_PLAY_PAUSE -> XF86AudioPlay
+         0xba => 0x003b, // OEM_1: semicolon
+         0xbb => 0x003d, // OEM_PLUS: equal
+         0xbc => 0x002c, // OEM_COMMA
+@@ -120,6 +127,22 @@ mod tests {
+         assert_eq!(windows_vk_to_keysym(222), Some(u64::from(b'\'')));
+     }
+ 
++    #[test]
++    fn media_keys_map_to_xf86_keysyms() {
++        let variants = [
++            (0xad, 0x1008ff12),
++            (0xae, 0x1008ff11),
++            (0xaf, 0x1008ff13),
++            (0xb0, 0x1008ff17),
++            (0xb1, 0x1008ff16),
++            (0xb2, 0x1008ff15),
++            (0xb3, 0x1008ff14),
++        ];
++        for (vk, expected) in variants {
++            assert_eq!(windows_vk_to_keysym(vk), Some(expected));
++        }
++    }
++
+     #[test]
+     fn unknown_or_layout_specific_keys_are_ignored() {
+         for vk in [-1, 0, 7, 21, 136, 226, 255, 256, i32::MAX] {

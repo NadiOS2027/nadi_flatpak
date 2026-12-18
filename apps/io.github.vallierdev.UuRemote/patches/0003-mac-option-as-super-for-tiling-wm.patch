@@ -1,0 +1,130 @@
+diff --git a/src/input.rs b/src/input.rs
+index 2faeb02..2706066 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -128,12 +128,47 @@ impl Controller {
+ fn mac_cmd_rewrite(controller: Controller, setting: Option<&str>) -> bool {
+     controller == Controller::Mac && setting != Some("0")
+ }
++
++const MAC_ALT_SUPER_OFF: u8 = 0;
++const MAC_ALT_SUPER_RIGHT: u8 = 1;
++const MAC_ALT_SUPER_LEFT: u8 = 2;
++const MAC_ALT_SUPER_ALL: u8 = 3;
++const MAC_ALT_SUPER_SWAP: u8 = 4;
++
++/// Map macOS Option (VK_MENU/VK_LMENU/VK_RMENU) to Super_L (0x5B) for Mac controllers when
++/// `UU_MAC_ALT_AS_SUPER` is set (`swap`, `1`/`all`, `right`, `left`), bypassing macOS AppKit
++/// Cmd+H/M/Q/Space. `swap` also maps macOS Command (0x5B/0x5C) to Alt (0xA4/0xA5).
++fn mac_alt_as_super_mode(controller: Controller, setting: Option<&str>) -> u8 {
++    if controller != Controller::Mac { return MAC_ALT_SUPER_OFF; }
++    match setting.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
++        Some("swap") => MAC_ALT_SUPER_SWAP,
++        Some("1" | "all" | "both" | "true") => MAC_ALT_SUPER_ALL,
++        Some("right") => MAC_ALT_SUPER_RIGHT,
++        Some("left") => MAC_ALT_SUPER_LEFT,
++        _ => MAC_ALT_SUPER_OFF,
++    }
++}
++
++fn remap_mac_alt_vk(key: i32, mode: u8) -> Option<i32> {
++    const VK_LWIN: i32 = 0x5b;
++    const VK_LMENU: i32 = 0xa4;
++    const VK_RMENU: i32 = 0xa5;
++    match (mode, key) {
++        (MAC_ALT_SUPER_SWAP | MAC_ALT_SUPER_ALL, 0x12 | 0xa4 | 0xa5)
++        | (MAC_ALT_SUPER_RIGHT, 0xa5)
++        | (MAC_ALT_SUPER_LEFT, 0x12 | 0xa4) => Some(VK_LWIN),
++        (MAC_ALT_SUPER_SWAP, 0x5b) => Some(VK_LMENU),
++        (MAC_ALT_SUPER_SWAP, 0x5c) => Some(VK_RMENU),
++        _ => None,
++    }
++}
++
+ /// Mac viewer with 「使用 macOS 快捷键」 off sends Cmd as VK_LWIN (verified: Cmd 0x5B, Option 0xA4,
+ /// Ctrl 0xA2). Cmd is held back until we know whether it starts a Mac shortcut.
+ #[derive(Default)]
+ struct CmdState { held: bool, pending: bool, passthrough: bool, combos: std::collections::BTreeMap<i32, bool> }
+ 
+-pub struct InputInjector { mac_controller: std::sync::atomic::AtomicBool, cmd: std::sync::Mutex<CmdState>, serial:std::sync::Mutex<()>, owner:std::sync::Mutex<DesktopOwner>, shortcuts: std::sync::Mutex<Shortcuts>, uinput: Option<crate::uinput::Devices>, gamepads: Option<crate::uinput::Gamepads>, gamepad_rumble: std::sync::Arc<crate::uinput::RumbleOut>, uinput_pointer: bool, screen: std::sync::Mutex<(u32,u32)>, portal_failures: std::sync::atomic::AtomicUsize, portal_outcomes: [std::sync::atomic::AtomicUsize; 3], portal:std::sync::Mutex<Option<std::sync::Arc<crate::portal::PortalSession>>>, backend: crate::desktop_backend::DesktopBackend, pending: std::sync::Mutex<PendingPointer>, held: std::sync::Mutex<HeldInput>, touch: std::sync::Mutex<TouchDrag>, pointer_wake: tokio::sync::Notify }
++pub struct InputInjector { mac_controller: std::sync::atomic::AtomicBool, mac_alt_super: std::sync::atomic::AtomicU8, cmd: std::sync::Mutex<CmdState>, serial:std::sync::Mutex<()>, owner:std::sync::Mutex<DesktopOwner>, shortcuts: std::sync::Mutex<Shortcuts>, uinput: Option<crate::uinput::Devices>, gamepads: Option<crate::uinput::Gamepads>, gamepad_rumble: std::sync::Arc<crate::uinput::RumbleOut>, uinput_pointer: bool, screen: std::sync::Mutex<(u32,u32)>, portal_failures: std::sync::atomic::AtomicUsize, portal_outcomes: [std::sync::atomic::AtomicUsize; 3], portal:std::sync::Mutex<Option<std::sync::Arc<crate::portal::PortalSession>>>, backend: crate::desktop_backend::DesktopBackend, pending: std::sync::Mutex<PendingPointer>, held: std::sync::Mutex<HeldInput>, touch: std::sync::Mutex<TouchDrag>, pointer_wake: tokio::sync::Notify }
+ 
+ fn active_output_count(json: &[u8]) -> Option<usize> {
+     let data: serde_json::Value = serde_json::from_slice(json).ok()?;
+@@ -181,7 +216,7 @@ impl InputInjector {
+                 }
+             }
+         };
+-        Self { mac_controller: std::sync::atomic::AtomicBool::new(false), cmd: std::sync::Mutex::new(CmdState::default()), serial:std::sync::Mutex::new(()), owner:std::sync::Mutex::new(DesktopOwner::default()), shortcuts: std::sync::Mutex::new(Shortcuts::default()), uinput, gamepads, gamepad_rumble, uinput_pointer, screen: std::sync::Mutex::new((0,0)), portal_failures: std::sync::atomic::AtomicUsize::new(0), portal_outcomes: std::array::from_fn(|_| std::sync::atomic::AtomicUsize::new(0)), portal:std::sync::Mutex::new(None), backend, pending: std::sync::Mutex::new(PendingPointer::default()), held:std::sync::Mutex::new(HeldInput::default()), touch:std::sync::Mutex::new(TouchDrag::default()), pointer_wake: tokio::sync::Notify::new() }
++        Self { mac_controller: std::sync::atomic::AtomicBool::new(false), mac_alt_super: std::sync::atomic::AtomicU8::new(MAC_ALT_SUPER_OFF), cmd: std::sync::Mutex::new(CmdState::default()), serial:std::sync::Mutex::new(()), owner:std::sync::Mutex::new(DesktopOwner::default()), shortcuts: std::sync::Mutex::new(Shortcuts::default()), uinput, gamepads, gamepad_rumble, uinput_pointer, screen: std::sync::Mutex::new((0,0)), portal_failures: std::sync::atomic::AtomicUsize::new(0), portal_outcomes: std::array::from_fn(|_| std::sync::atomic::AtomicUsize::new(0)), portal:std::sync::Mutex::new(None), backend, pending: std::sync::Mutex::new(PendingPointer::default()), held:std::sync::Mutex::new(HeldInput::default()), touch:std::sync::Mutex::new(TouchDrag::default()), pointer_wake: tokio::sync::Notify::new() }
+     }
+ 
+     pub fn bind_portal(&self,session:Option<std::sync::Arc<crate::portal::PortalSession>>) {
+@@ -365,6 +400,11 @@ impl InputInjector {
+     /// Mobile drags follow `UU_TOUCH_INPUT`: unset = gesture, `touch` = portal touchscreen, `0` = mouse.
+     pub fn set_controller(&self, controller: Controller) {
+         self.mac_controller.store(mac_cmd_rewrite(controller, std::env::var("UU_MAC_SHORTCUTS").ok().as_deref()), std::sync::atomic::Ordering::Relaxed);
++        let alt_mode = mac_alt_as_super_mode(controller, std::env::var("UU_MAC_ALT_AS_SUPER").ok().as_deref());
++        self.mac_alt_super.store(alt_mode, std::sync::atomic::Ordering::Relaxed);
++        if alt_mode != MAC_ALT_SUPER_OFF {
++            log::info!("Mac Option->Super mapping active: mode={alt_mode}");
++        }
+         *self.cmd.lock().unwrap() = CmdState::default();
+         let mut touch = self.touch.lock().unwrap();
+         self.lift_finger(&mut touch);
+@@ -511,6 +551,10 @@ impl InputInjector {
+ 
+     pub fn windows_key_event(&self, key: i32, is_press: bool) {
+         let _serial=self.serial.lock().unwrap();
++        if let Some(remapped) = remap_mac_alt_vk(key, self.mac_alt_super.load(std::sync::atomic::Ordering::Relaxed)) {
++            self.key_symbol_event(remapped, is_press);
++            return;
++        }
+         if self.mac_controller.load(std::sync::atomic::Ordering::Relaxed) && self.mac_cmd(key, is_press) { return; }
+         if self.terminal_shift(key, is_press) {
+             const SHIFT_L: u64 = 0xffe1;
+@@ -1437,7 +1481,7 @@ impl InputInjector {
+         self.gamepad_rumble.send(index, left, right);
+     }
+     pub fn without_desktop() -> Self {
+-        Self { mac_controller:std::sync::atomic::AtomicBool::new(false),
++        Self { mac_controller:std::sync::atomic::AtomicBool::new(false), mac_alt_super:std::sync::atomic::AtomicU8::new(MAC_ALT_SUPER_OFF),
+             cmd:std::sync::Mutex::new(CmdState::default()), serial:std::sync::Mutex::new(()),
+             owner:std::sync::Mutex::new(DesktopOwner::default()), shortcuts:std::sync::Mutex::new(Shortcuts::default()),
+             uinput:None, gamepads:None, gamepad_rumble:std::sync::Arc::new(crate::uinput::RumbleOut::default()),
+@@ -1548,6 +1592,35 @@ mod touch_tests {
+         assert!(!mac_cmd_rewrite(Controller::Windows, None));
+     }
+     #[test]
++    fn mac_alt_as_super_follows_env_and_platform() {
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, None), MAC_ALT_SUPER_OFF);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, Some("0")), MAC_ALT_SUPER_OFF);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, Some("swap")), MAC_ALT_SUPER_SWAP);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, Some("1")), MAC_ALT_SUPER_ALL);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, Some("all")), MAC_ALT_SUPER_ALL);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, Some("left")), MAC_ALT_SUPER_LEFT);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mac, Some("right")), MAC_ALT_SUPER_RIGHT);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mobile, Some("swap")), MAC_ALT_SUPER_OFF);
++        assert_eq!(mac_alt_as_super_mode(Controller::Mobile, Some("1")), MAC_ALT_SUPER_OFF);
++        assert_eq!(mac_alt_as_super_mode(Controller::Windows, Some("1")), MAC_ALT_SUPER_OFF);
++
++        assert_eq!(remap_mac_alt_vk(0x12, MAC_ALT_SUPER_SWAP), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa4, MAC_ALT_SUPER_SWAP), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa5, MAC_ALT_SUPER_SWAP), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0x5b, MAC_ALT_SUPER_SWAP), Some(0xa4));
++        assert_eq!(remap_mac_alt_vk(0x5c, MAC_ALT_SUPER_SWAP), Some(0xa5));
++        assert_eq!(remap_mac_alt_vk(0x48, MAC_ALT_SUPER_SWAP), None);
++        assert_eq!(remap_mac_alt_vk(0x12, MAC_ALT_SUPER_ALL), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa4, MAC_ALT_SUPER_ALL), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa5, MAC_ALT_SUPER_ALL), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa4, MAC_ALT_SUPER_RIGHT), None);
++        assert_eq!(remap_mac_alt_vk(0xa5, MAC_ALT_SUPER_RIGHT), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa4, MAC_ALT_SUPER_LEFT), Some(0x5b));
++        assert_eq!(remap_mac_alt_vk(0xa5, MAC_ALT_SUPER_LEFT), None);
++        assert_eq!(remap_mac_alt_vk(0x5b, MAC_ALT_SUPER_ALL), None);
++        assert_eq!(remap_mac_alt_vk(0x48, MAC_ALT_SUPER_ALL), None);
++    }
++    #[test]
+     fn a_press_scrolls_past_the_slop_and_selects_when_held() {
+         let t0=std::time::Instant::now();
+         let pending=Finger::Pending{start:(100,100),at:t0};
